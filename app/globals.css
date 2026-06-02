@@ -1,3 +1,91 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  :root {
+    --font-inter: "Inter", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+
+  body {
+    font-family: var(--font-inter);
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  /* Light scrollbar */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: #f1f5f9; }
+  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+  table { border-collapse: collapse; width: 100%; }
+  th {
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-size: 0.68rem;
+  }
+
+  .tabular-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply px-3 py-1.5 bg-accent-blue text-white text-sm font-medium rounded
+           hover:bg-blue-700 transition-colors duration-150
+           disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+
+  .btn-ghost {
+    @apply px-3 py-1.5 bg-white text-text-secondary text-sm rounded
+           border border-border hover:border-border-strong hover:text-text-primary
+           transition-colors duration-150
+           disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+
+  .select-field {
+    @apply bg-white border border-border text-text-primary text-sm rounded
+           px-2.5 py-1.5 focus:outline-none focus:border-accent-blue
+           transition-colors duration-150 appearance-none cursor-pointer;
+  }
+
+  .input-field {
+    @apply bg-white border border-border text-text-primary text-sm rounded
+           px-2.5 py-1.5 focus:outline-none focus:border-accent-blue
+           transition-colors duration-150 placeholder:text-text-muted;
+  }
+
+  .stat-card {
+    @apply bg-white border border-border rounded-lg px-4 py-3 shadow-sm;
+  }
+
+  .table-th {
+    @apply px-3 py-2.5 text-left text-text-muted bg-surface-1 border-b border-border
+           whitespace-nowrap select-none;
+  }
+
+  .table-td {
+    @apply px-3 py-2.5 border-b border-border text-sm bg-white;
+  }
+
+  .table-row-hover {
+    @apply hover:bg-surface-1 transition-colors duration-75;
+  }
+
+  .badge {
+    @apply inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium border;
+  }
+
+  /* Company tier colors — subtle, no violet */
+  .tier-1 { @apply text-amber-600 font-semibold; }
+  .tier-2 { @apply text-slate-600; }
+  .tier-3 { @apply text-slate-400; }
+}
