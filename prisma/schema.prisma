@@ -1,0 +1,172 @@
+// ============================================================
+// Compensation Intelligence System — Prisma Schema
+// Design Philosophy:
+//   - Levels > Titles: every salary record anchors to a level, not a raw title.
+//   - GlobalLevel provides a canonical IC1–IC7 horizontal tier for cross-company comparisons.
+//   - CompanyLevel stores the company-native label (L4, E5, SDE-II) and maps it to GlobalLevel.
+//   - SalaryRecord stores immutable submitted data; TC is always computed, never trusted from input.
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// ENUM: Role families (job function taxonomy)
+// ─────────────────────────────────────────────
+enum RoleFamily {
+  SWE         // Software Engineering
+  PM          // Product Management
+  DS          // Data Science
+  ML          // Machine Learning / AI
+  EM          // Engineering Management
+  DESIGN      // UX / Product Design
+  INFRA       // Infrastructure / DevOps / SRE
+  SECURITY    // Security Engineering
+  QA          // Quality Assurance
+  SALES       // Sales / GTM
+  FINANCE     // Finance / Accounting
+  HR          // HR / People Ops
+  OTHER       // Catch-all
+}
+
+// ─────────────────────────────────────────────
+// ENUM: Currency codes
+// ─────────────────────────────────────────────
+enum Currency {
+  USD
+  INR
+  GBP
+  EUR
+  SGD
+  AED
+  CAD
+  AUD
+}
+
+// ─────────────────────────────────────────────
+// TABLE: GlobalLevel
+// The canonical horizontal tier system.
+// IC1 (intern/entry) → IC7 (Fellow/SVP-Engineering)
+// This is the *only* table that allows cross-company
+// apples-to-apples salary comparisons.
+// ─────────────────────────────────────────────
+model GlobalLevel {
+  id          String  @id @default(cuid())
+  code        String  @unique  // "IC1", "IC2", ... "IC7"
+  label       String           // "Entry Level", "Junior", "Mid-Level", etc.
+  description String           // Human-readable scope description
+  order       Int     @unique  // Sort order (1–7) for display
+
+  // Relations
+  companyLevels CompanyLevel[]
+
+  @@map("global_levels")
+}
+
+// ─────────────────────────────────────────────
+// TABLE: Company
+// Stores the *normalized* canonical company name.
+// All name variant normalization (Google LLC → Google)
+// happens at ingestion time in lib/normalize.ts.
+// The `slug` field is the stable, URL-safe identifier.
+// ─────────────────────────────────────────────
+model Company {
+  id          String   @id @default(cuid())
+  name        String   @unique           // Canonical name: "Google", "Amazon", "Flipkart"
+  slug        String   @unique           // URL-safe: "google", "amazon", "flipkart"
+  domain      String?                    // "google.com" — used for logo lookup
+  hqCountry   String   @default("US")   // ISO 3166-1 alpha-2
+  tier        Int      @default(3)       // 1=FAANG+, 2=Tier-1 Tech, 3=Other — for display bucketing
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  levels        CompanyLevel[]
+  salaryRecords SalaryRecord[]
+
+  @@map("companies")
+}
+
+// ─────────────────────────────────────────────
+// TABLE: CompanyLevel
+// Company-native level labels (L4, E5, SDE-II, etc.)
+// Each maps to exactly one GlobalLevel.
+// This is the bridge that enables horizontal comparisons.
+// ─────────────────────────────────────────────
+model CompanyLevel {
+  id            String  @id @default(cuid())
+  companyId     String
+  globalLevelId String
+  nativeCode    String  // "L4", "E5", "SDE-II", "63", "ICT4", etc.
+  nativeLabel   String  // "Software Engineer III", "Senior Engineer", etc.
+
+  // Relations
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  globalLevel  GlobalLevel  @relation(fields: [globalLevelId], references: [id])
+  salaryRecords SalaryRecord[]
+
+  // A given company should only have one record per native code
+  @@unique([companyId, nativeCode])
+  @@map("company_levels")
+}
+
+// ─────────────────────────────────────────────
+// TABLE: SalaryRecord
+// The core fact table. Each row = one compensation data point.
+//
+// Key design decisions:
+//   - totalCompensation is a STORED field (computed at ingestion, enforced by seed)
+//     It equals baseSalary + annualStock + bonus. Never trust user-supplied TC.
+//   - annualStock and bonus default to 0 — no nulls in the math path.
+//   - dedupHash prevents duplicate records (SHA-256 of key fields).
+//   - submittedAt is the user-reported date, not the createdAt timestamp.
+// ─────────────────────────────────────────────
+model SalaryRecord {
+  id                 String     @id @default(cuid())
+  companyId          String
+  companyLevelId     String
+
+  // Role context
+  roleFamily         RoleFamily
+  rawTitle           String               // Submitted job title (preserved verbatim)
+  yearsOfExperience  Float                // Decimal YoE (e.g., 3.5)
+
+  // Location
+  city               String
+  country            String   @default("US") // ISO 3166-1 alpha-2
+  remote             Boolean  @default(false)
+
+  // Compensation components (all in `currency` units, annual)
+  baseSalary         Float
+  annualStock        Float    @default(0)   // Annualized RSU/equity value
+  bonus              Float    @default(0)   // Annual bonus
+  totalCompensation  Float                  // Computed: base + stock + bonus
+
+  // Metadata
+  currency           Currency @default(USD)
+  submittedAt        DateTime @default(now())
+  createdAt          DateTime @default(now())
+
+  // Deduplication fingerprint — SHA-256 of (companyId, companyLevelId, roleFamily, city, baseSalary, annualStock, bonus)
+  // Ingestion API rejects any record whose dedupHash already exists.
+  dedupHash          String   @unique
+
+  // Relations
+  company       Company      @relation(fields: [companyId], references: [id])
+  companyLevel  CompanyLevel @relation(fields: [companyLevelId], references: [id])
+
+  // Indexes for common query patterns
+  @@index([companyId])
+  @@index([companyLevelId])
+  @@index([roleFamily])
+  @@index([country, city])
+  @@index([totalCompensation])
+  @@index([submittedAt])
+  @@map("salary_records")
+}
